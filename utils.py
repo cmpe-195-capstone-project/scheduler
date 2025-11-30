@@ -53,3 +53,48 @@ def proceess_fire_data(fire: dict, db: Session):
     except SQLAlchemyError as e:
         print(f"Database error during merge for ID: {fire.get('UniqueId')}")
         raise 
+
+import json
+from database import EvacZoneData
+
+VALID_SCC = ["Santa Clara", "Santa Clara County", "County of Santa Clara", "SCC", "SCL"]
+
+def process_evac_zone(feature: dict, db: Session):
+    """
+    Process a single feature from the California Evacuation Aggregation GeoJSON.
+    """
+    props = feature.get("properties", {})
+    geom  = feature.get("geometry")
+
+    county = props.get("COUNTY")
+    if not county or county.lower() not in map(str.lower, VALID_SCC):
+        return
+
+    zone_id   = props.get("ZONE_ID") or str(props.get("OBJECTID"))
+    zone_name = props.get("ZONE_NAME") or zone_id
+    status    = props.get("STATUS")
+    notes     = props.get("NOTES")
+
+    updated_raw = props.get("EditDate") or props.get("STATEWIDE_LAST_UPDATED")
+
+    geom_json = json.dumps(geom) if geom else None
+
+    try:
+        zone = EvacZoneData(
+            id=zone_id,
+            name=zone_name,
+            county=county,
+            status=status,
+            notes=notes,
+            geometry_geojson=geom_json,
+            is_active=True,
+            updated_at=updated_raw,
+        )
+        db.merge(zone)
+
+    except SQLAlchemyError:
+        print(f"Database error during evac zone merge for zone {zone_id}")
+        raise
+    except Exception:
+        print(f"Failed to parse evac zone feature: {feature}")
+        raise

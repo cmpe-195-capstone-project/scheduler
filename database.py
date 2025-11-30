@@ -58,3 +58,16 @@ class FireData(Base):
     url = Column(String, nullable=True) # Optional field
 
     inserted_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class EvacZoneData(Base):
+    __tablename__ = "evac_zones"
+
+    id = Column(String, primary_key=True)
+    name = Column(String)
+    county = Column(String)
+    status = Column(String)
+    notes = Column(Text)
+    geometry_geojson = Column(Text)
+    is_active = Column(Boolean, default=True)
+    updated_at = Column(DateTime(timezone=True), nullable=True)

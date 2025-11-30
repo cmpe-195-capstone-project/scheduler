@@ -4,8 +4,9 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
 from database import Base, engine, SessionLocal
 from config import settings
-from utils import proceess_fire_data
+from utils import proceess_fire_data, process_evac_zone
 import httpx
+CA_EVAC_URL = settings.EVAC_API_URL
 
 
 # This command creates the database tables based on models. Create if table DNE else nothing happens
@@ -59,4 +60,38 @@ async def poll_from_api():
     finally:
         print("job done. closing db noe")
         db.close()
-        
+
+# poll evacuation zones api every 10 minutes
+@scheduler.scheduled_job('interval', seconds=600, id="poll-evac-zones")
+async def poll_evac_zones():
+    db = SessionLocal()
+    try:
+        params = {  #filtering 
+            "where": "COUNTY = 'Santa Clara'",
+            "outFields": "*",
+            "f": "geojson",
+        }
+        async with httpx.AsyncClient() as client:
+            res = await client.get(CA_EVAC_URL, params=params)
+            res.raise_for_status()
+            data = res.json()
+
+            features = data.get("features", [])
+
+            for feature in features:
+                process_evac_zone(feature, db)
+
+            db.commit()
+
+    except httpx.HTTPStatusError as e:
+        print(f"[EVAC] HTTP Error: {e.response.status_code}")
+        db.rollback()
+    except httpx.RequestError as e:
+        print(f"[EVAC] Network Error: could not connect to evac API at {e.request.url}.")
+        db.rollback()
+    except Exception as e:
+        print(f"[EVAC] Unexpected error occurred: {e}")
+        db.rollback()
+    finally:
+        print("[EVAC] job done. closing db now")
+        db.close()
